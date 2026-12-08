@@ -44,7 +44,7 @@ function contractInfo(i) {
     name: c[0] + (tier ? ' ' + ['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][Math.min(tier, 7)] : ''),
     city: c[1],
     req: Math.round(250 * Math.pow(2.3, i)),
-    pay: 0.2 * Math.pow(1.2, i),
+    pay: 0.1 * Math.pow(1.2, i),
     gems: 1 + Math.floor(i / 2),
   };
 }
@@ -67,17 +67,13 @@ const RES_CATS = ['GÉNÉRAL', 'GPU', 'REFROID.', 'RÉSEAU'];
 const resCost = lvl => Math.round(150 * Math.pow(3, lvl));
 const SLOT_RULES = [{}, { gems: 15 }, { contract: 5 }, { contract: 10 }, { contract: 15 }];
 
-/* ---------- paliers (le moteur exponentiel) ---------- */
-// chaque rack plein double le débit, chaque 5 niveaux de boost ×1,5, chaque 10 niveaux de fibre ×2
-const rackMult = () => Math.pow(2, Math.floor(S.gpus / 8));
-const boostMult = () => Math.pow(1.5, Math.floor(S.boost / 5));
-const fiberMult = () => Math.pow(2, Math.floor(S.fiber / 10));
+/* ---------- effet boule de neige ----------
+   Chaque niveau acheté, quelle que soit l'amélioration, multiplie tout le débit :
+   plus la ferme est grosse, plus chaque achat rapporte. */
+const SYNERGY = 1.035;
+const totalLevels = () => (S.gpus - 1) + S.boost + (S.nodes - 1) + (S.fans - 1) + S.fanSpeed + S.coolant + S.psu + S.fiber + S.vram;
+const synergy = () => Math.pow(SYNERGY, totalLevels());
 const gemMult = () => 1 + GEM_BONUS * S.gems;
-const MILESTONES = {
-  gpu: { every: 8, txt: '×2 DÉBIT', val: () => S.gpus },
-  boost: { every: 5, txt: '×1.5 DÉBIT', val: () => S.boost },
-  fiber: { every: 10, txt: '×2 FIBRE', val: () => S.fiber },
-};
 
 /* ---------- état ---------- */
 function newState() {
@@ -110,7 +106,7 @@ const R = id => S.research[id] || 0;
 
 function derive() {
   const clock = 1 + 0.15 * S.boost;
-  const mult = rackMult() * boostMult() * (1 + 0.08 * R('fw'));
+  const mult = synergy() * (1 + 0.08 * R('fw'));
   const perGpu = 0.6 * clock * mult;
   const rawCap = S.gpus * perGpu;
   const watts = (15 * S.nodes + S.gpus * 20 * Math.pow(clock, 1.5)) * (1 - 0.05 * R('psueff'));
@@ -121,7 +117,7 @@ function derive() {
   const tempTarget = 22 + 60 * heat / cooling;
   const thermalF = S.temp <= 85 ? 1 : Math.max(0.2, 1 - (S.temp - 85) / 25);
   const cap = rawCap * powerF * thermalF;
-  const arrival = 1.5 * Math.pow(1.25, S.fiber) * fiberMult() * (1 + 0.08 * R('fib'));
+  const arrival = 1.2 * Math.pow(1.3, S.fiber) * (1 + 0.08 * R('fib'));
   const qMax = Math.round(40 * Math.pow(1.4, S.vram) * (1 + 0.15 * R('vramc')));
   const pay = contractInfo(S.contract).pay * (1 + 0.08 * R('pay')) * gemMult();
   return { clock, mult, perGpu, rawCap, watts, psuCap, powerF, cooling, heat, tempTarget, thermalF, cap, arrival, qMax, pay };
@@ -214,11 +210,11 @@ const ICONS = {
 const icon = id => `<svg class="ic" viewBox="0 0 24 24">${ICONS[id] || ''}</svg>`;
 
 const UPG = [
-  { id: 'gpu', tab: 'calc', name: 'GPU', unit: 'CARTES', desc: 'Une carte de plus. Rack plein : débit ×2.',
+  { id: 'gpu', tab: 'calc', name: 'GPU', unit: 'CARTES', desc: 'Une carte de plus dans le rack.',
     lvl: () => S.gpus, max: () => S.nodes * 8, cost: () => 15 * Math.pow(1.45, S.gpus - 1),
     cur: () => S.gpus, next: () => S.gpus + 1, f: v => v, buy: () => S.gpus++,
     lockMsg: () => 'RACK PLEIN' },
-  { id: 'boost', tab: 'calc', name: 'Boost', unit: 'GHz', desc: '+15 % d’horloge. Chauffe fort. Tous les 5 : ×1,5.',
+  { id: 'boost', tab: 'calc', name: 'Boost', unit: 'GHz', desc: '+15 % d’horloge. Chauffe fort.',
     lvl: () => S.boost, max: () => 200, cost: () => 25 * Math.pow(1.85, S.boost) * (1 - 0.06 * R('boostc')),
     cur: () => 1 + 0.15 * S.boost, next: () => 1 + 0.15 * (S.boost + 1), f: v => v.toFixed(2), buy: () => S.boost++ },
   { id: 'node', tab: 'calc', name: 'Nœud', unit: 'RACKS', desc: 'Un rack de 8 emplacements GPU de plus.',
@@ -236,10 +232,9 @@ const UPG = [
   { id: 'psu', tab: 'power', name: 'Alimentation', unit: 'W MAX', desc: 'Sous-alimentés, les GPU brident.',
     lvl: () => S.psu, max: () => 300, cost: () => 30 * Math.pow(1.5, S.psu),
     cur: () => 60 * Math.pow(1.35, S.psu), next: () => 60 * Math.pow(1.35, S.psu + 1), f: v => fmt(v), buy: () => S.psu++ },
-  { id: 'fiber', tab: 'net', name: 'Fibre', unit: 'REQ/S', desc: 'Plus de requêtes entrantes. Tous les 10 : ×2.',
+  { id: 'fiber', tab: 'net', name: 'Fibre', unit: 'REQ/S', desc: 'Plus de requêtes entrantes.',
     lvl: () => S.fiber, max: () => 300, cost: () => 20 * Math.pow(1.45, S.fiber),
-    cur: () => 1.5 * Math.pow(1.25, S.fiber) * fiberMult(), f: v => fmt(v), buy: () => S.fiber++,
-    next: () => 1.5 * Math.pow(1.25, S.fiber + 1) * Math.pow(2, Math.floor((S.fiber + 1) / 10)) },
+    cur: () => 1.2 * Math.pow(1.3, S.fiber), next: () => 1.2 * Math.pow(1.3, S.fiber + 1), f: v => fmt(v), buy: () => S.fiber++ },
   { id: 'vram', tab: 'net', name: 'VRAM', unit: 'REQ EN FILE', desc: 'File plus grande : encaisse les pics.',
     lvl: () => S.vram, max: () => 200, cost: () => 40 * Math.pow(1.7, S.vram),
     cur: () => 40 * Math.pow(1.4, S.vram), next: () => 40 * Math.pow(1.4, S.vram + 1), f: v => fmt(v), buy: () => S.vram++ },
@@ -251,9 +246,8 @@ function buyUpgrade(id, ev) {
   if (!u || u.lvl() >= u.max()) return;
   const c = u.cost();
   if (S.credits < c) return;
-  const ms = MILESTONES[id], before = ms && Math.floor(ms.val() / ms.every);
   S.credits -= c; u.buy();
-  if (ms && Math.floor(ms.val() / ms.every) > before) { toast('PALIER ! ' + ms.txt, 'gem'); scene.shake = 1; }
+  scene.shake = Math.max(scene.shake, 0.25);
   floatText(ev, '-' + fmt(c));
   save(); render();
 }
@@ -327,7 +321,7 @@ function renderHeader(d) {
   if (Math.abs(S.credits - shownCredits) < 0.01) shownCredits = S.credits;
   $('hdrCredits').textContent = fmt(shownCredits);
   $('hdrGems').textContent = Math.floor(S.gems);
-  $('hdrMult').textContent = '×' + fmt(gemMult());
+  $('hdrMult').textContent = '×' + fmt(synergy() * gemMult());
 }
 
 function renderFarmInfo(d) {
@@ -353,12 +347,8 @@ function renderFarmInfo(d) {
   return b;
 }
 
-function milestoneLine(id) {
-  const ms = MILESTONES[id];
-  if (!ms) return '';
-  const v = ms.val(), nxt = (Math.floor(v / ms.every) + 1) * ms.every;
-  const p = (v % ms.every) / ms.every;
-  return `<div class="ms"><div class="msbar"><div style="width:${(p * 100).toFixed(0)}%"></div></div><span>${nxt} → ${ms.txt}</span></div>`;
+function synergyLine() {
+  return `<div class="ms"><span>+${((SYNERGY - 1) * 100).toFixed(1)} % DÉBIT GLOBAL</span></div>`;
 }
 
 function upgradeCard(u, neck) {
@@ -371,7 +361,7 @@ function upgradeCard(u, neck) {
   const chg = maxed ? `<i>${u.f(u.cur())}</i>` : `${u.f(u.cur())}<small>→</small><i>${u.f(u.next())}</i>`;
   return `<div class="card${neck ? ' neck' : ''}${can ? ' afford' : ''}">${fresh ? '<span class="flag new">NOUVEAU</span>' : neck ? '<span class="flag">GOULOT</span>' : ''}
     <div class="ch">${icon(u.id)}<h3>${u.name.toUpperCase()}</h3></div><div class="lv"><span>NIV. ${lvl}</span><span>${max < 30 ? '/ ' + max : ''}</span></div>
-    <div class="chg">${chg}</div><div class="unit">${u.unit}</div>${milestoneLine(u.id) || `<div class="desc">${u.desc}</div>`}${btn}</div>`;
+    <div class="chg">${chg}</div><div class="unit">${u.unit}</div><div class="desc">${u.desc}</div>${synergyLine()}${btn}</div>`;
 }
 
 function renderUpgrades(b) {
@@ -611,7 +601,7 @@ function drawScene(dt) {
   g.fillStyle = '#8fb6ff'; g.font = '700 9px ui-monospace,monospace'; g.textAlign = 'left';
   g.fillText('FIBRE ' + fmt(d.arrival) + ' req/s', 8, fy + 12);
   g.textAlign = 'right'; g.fillStyle = C.dim;
-  g.fillText('×' + fmt(d.mult) + ' débit', W - 8, fy + 12);
+  g.fillText('boule de neige ×' + fmt(d.mult), W - 8, fy + 12);
 
   const qFull = S.queue >= d.qMax * 0.97;
   scene.spawn += Math.min(14, d.arrival) * dt * (S.gpus > 0 ? 1 : 0);
@@ -699,14 +689,15 @@ function showMenu() {
     <div class="kv"><span>Requêtes servies</span><b>${fmt(S.totalServed)}</b></div>
     <div class="kv"><span>Crédits gagnés</span><b>${fmt(S.totalEarned)}</b></div>
     <div class="kv"><span>Requêtes perdues (file pleine)</span><b>${fmt(S.dropped)}</b></div>
-    <div class="kv"><span>Multiplicateur de débit</span><b>×${fmt(derive().mult)}</b></div>
+    <div class="kv"><span>Améliorations achetées</span><b>${totalLevels()}</b></div>
+    <div class="kv"><span>Multiplicateur boule de neige</span><b>×${fmt(derive().mult)}</b></div>
     <div class="kv"><span>Bonus cristaux</span><b>×${fmt(gemMult())}</b></div>
     <div class="kv"><span>Hors ligne max</span><b>${BASE_OFFLINE_H + R('offline')} h</b></div>
     <p style="margin-top:10px"><b>Comment ça marche</b></p>
     <ul>
       <li>La <b>fibre</b> amène des requêtes, les <b>GPU</b> les traitent, chaque requête servie paie.</li>
       <li>Au début, <b>tape la ferme</b> pour vider la file à la main.</li>
-      <li><b>Paliers</b> : rack plein = débit ×2, boost tous les 5 = ×1,5, fibre tous les 10 = ×2.</li>
+      <li><b>Boule de neige</b> : chaque amélioration achetée, quelle qu’elle soit, donne +3,5 % de débit à toute la ferme. Plus tu achètes, plus tu gagnes.</li>
       <li>Le boost chauffe et consomme : au-dessus de 85° ou alim saturée, les GPU brident.</li>
       <li>Chaque <b>cristal</b> gardé donne +2 % de revenus. Les dépenser fait baisser ce bonus.</li>
       <li>Appli fermée, la ferme continue (plafond ${BASE_OFFLINE_H + R('offline')} h) et le labo aussi.</li>
