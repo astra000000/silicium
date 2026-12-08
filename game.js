@@ -18,6 +18,7 @@ function fmt(n) {
   while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
   return (n < 10 ? n.toFixed(2) : n < 100 ? n.toFixed(1) : n.toFixed(0)) + u[i];
 }
+const fmtInt = n => n < 1000 ? String(Math.floor(n)) : fmt(n);
 function fmtTime(s) {
   s = Math.max(0, Math.ceil(s));
   if (!isFinite(s)) return '∞';
@@ -71,8 +72,29 @@ const SLOT_RULES = [{}, { gems: 15 }, { contract: 5 }, { contract: 10 }, { contr
    Chaque niveau acheté, quelle que soit l'amélioration, multiplie tout le débit :
    plus la ferme est grosse, plus chaque achat rapporte. */
 const SYNERGY = 1.015;
+const synergyBase = () => SYNERGY + 0.001 * P('snow');
 const totalLevels = () => (S.gpus - 1) + S.boost + (S.nodes - 1) + (S.fans - 1) + S.fanSpeed + S.coolant + S.psu + S.fiber + S.vram;
-const synergy = () => Math.pow(SYNERGY, totalLevels());
+const synergy = () => Math.pow(synergyBase(), totalLevels());
+
+/* ---------- FONDERIE (prestige) ----------
+   Recycler la ferme : tout repart de zéro, l'argent gagné pendant la manche devient des puces,
+   qu'on dépense en améliorations permanentes. */
+const P = id => (S.perm && S.perm[id]) || 0;
+const PERM = [
+  { id: 'yield', name: 'Rendement', desc: '+25 % de crédits par niveau', base: 1, g: 1.5, max: 50, val: l => '×' + (1 + 0.25 * l).toFixed(2) },
+  { id: 'capital', name: 'Capital de départ', desc: 'Crédits au début de chaque manche', base: 1, g: 1.8, max: 20, val: l => l ? fmt(startCredits(l)) : '0' },
+  { id: 'kit', name: 'Kit de départ', desc: '+1 GPU au début de chaque manche', base: 2, g: 2, max: 7, val: l => (1 + l) + ' GPU' },
+  { id: 'snow', name: 'Boule de neige+', desc: '+0,1 % par amélioration achetée', base: 3, g: 2.2, max: 10, val: l => '+' + (1.5 + 0.1 * l).toFixed(1) + ' %' },
+  { id: 'juicy', name: 'Contrats juteux', desc: '+10 % de paie des clients', base: 2, g: 1.6, max: 30, val: l => '+' + (10 * l) + ' %' },
+  { id: 'auto', name: 'Veille longue', desc: '+2 h de ferme hors ligne', base: 2, g: 1.9, max: 10, val: l => (BASE_OFFLINE_H + 2 * l) + ' h' },
+  { id: 'lab', name: 'Labo rapide', desc: '-10 % de temps de recherche', base: 3, g: 2, max: 5, val: l => '-' + (10 * l) + ' %' },
+  { id: 'tap', name: 'Doigts d’or', desc: 'Tap ×2 par niveau', base: 1, g: 1.7, max: 10, val: l => '×' + Math.pow(2, l) },
+  { id: 'slot', name: 'Slot labo offert', desc: 'Slot 2 du labo ouvert d’office', base: 4, g: 1, max: 1, val: l => l ? 'OUI' : 'NON' },
+];
+const startCredits = l => l ? 50 * Math.pow(4, l - 1) : 0;
+const permCost = (pm, l) => Math.ceil(pm.base * Math.pow(pm.g, l));
+const chipsFor = earned => Math.floor(Math.sqrt(Math.max(0, earned) / 1e5));
+const nextChipAt = n => Math.pow(n + 1, 2) * 1e5;
 const gemMult = () => 1 + GEM_BONUS * S.gems;
 
 /* ---------- état ---------- */
@@ -86,7 +108,21 @@ function newState() {
     temp: 26, queue: 0, t: 0,
     research: {}, slots: [null, null, null, null, null], slot2: false,
     seen: {}, lastTick: now, created: now,
+    runEarned: 0, runStart: now,
+    chips: 0, chipsTotal: 0, prestiges: 0, perm: {}, hist: [], histLast: 0,
+    notif: false, notified: {},
   };
+}
+/* Nouvelle manche : garde la fonderie, les stats et la courbe ; applique les bonus permanents. */
+function newRun(old) {
+  const n = newState();
+  for (const k of ['chips', 'chipsTotal', 'prestiges', 'perm', 'hist', 'histLast', 'totalServed', 'totalEarned', 'dropped', 'taps', 'created', 'notif', 'seen'])
+    n[k] = old[k];
+  S = n;
+  S.gpus = 1 + P('kit');
+  S.credits = startCredits(P('capital'));
+  S.slot2 = P('slot') > 0;
+  return n;
 }
 let S = load();
 
@@ -119,7 +155,7 @@ function derive() {
   const cap = rawCap * powerF * thermalF;
   const arrival = 1.2 * Math.pow(1.3, S.fiber) * (1 + 0.08 * R('fib'));
   const qMax = Math.round(40 * Math.pow(1.4, S.vram) * (1 + 0.15 * R('vramc')));
-  const pay = contractInfo(S.contract).pay * (1 + 0.08 * R('pay')) * gemMult();
+  const pay = contractInfo(S.contract).pay * (1 + 0.08 * R('pay')) * gemMult() * (1 + 0.25 * P('yield')) * (1 + 0.1 * P('juicy'));
   return { clock, mult, perGpu, rawCap, watts, psuCap, powerF, cooling, heat, tempTarget, thermalF, cap, arrival, qMax, pay };
 }
 function coolingWith(o) {
@@ -129,7 +165,7 @@ function coolingWith(o) {
 
 function addServed(n, pay) {
   const gain = n * pay;
-  S.credits += gain; S.totalEarned += gain;
+  S.credits += gain; S.totalEarned += gain; S.runEarned = (S.runEarned || 0) + gain;
   S.served += n; S.totalServed += n;
   let ci = contractInfo(S.contract);
   while (S.served >= ci.req) {
@@ -150,12 +186,18 @@ function step(dt, now) {
   if (S.queue > d.qMax) { S.dropped += S.queue - d.qMax; S.queue = d.qMax; }
   S.t += dt;
   addServed(served, d.pay);
+  if (now - (S.histLast || 0) >= 300e3) {
+    S.histLast = now;
+    S.hist.push([now, Math.min(d.cap, d.arrival) * d.pay * 60]);
+    if (S.hist.length > 288) S.hist.splice(0, S.hist.length - 288);
+  }
+  if (S.queue >= d.qMax * 0.97) S.fullSince = S.fullSince || now; else S.fullSince = 0;
   finishResearch(now);
   return served;
 }
 
 /* tap : traite à la main une partie de la file */
-function tapPower(d) { return Math.max(1, d.cap * 0.4) * (1 + 0.5 * R('tap')); }
+function tapPower(d) { return Math.max(1, d.cap * 0.4) * (1 + 0.5 * R('tap')) * Math.pow(2, P('tap')); }
 function manualServe() {
   const d = derive();
   const n = Math.min(S.queue, tapPower(d));
@@ -179,7 +221,7 @@ let events = [];
 function catchUp(now) {
   const elapsed = (now - S.lastTick) / 1000;
   if (elapsed <= 0) { S.lastTick = now; return null; }
-  const capS = (BASE_OFFLINE_H + R('offline')) * 3600;
+  const capS = (offlineH()) * 3600;
   const simulated = Math.min(elapsed, capS);
   const start = now - simulated * 1000;
   const c0 = S.credits, r0 = S.totalServed, g0 = S.gems, k0 = S.contract;
@@ -266,10 +308,11 @@ function bottleneck(d) {
 function slotState(i) {
   const r = SLOT_RULES[i];
   if (i === 0) return 'open';
-  if (r.gems) return S.slot2 ? 'open' : 'buy';
+  if (r.gems) return S.slot2 || P('slot') ? 'open' : 'buy';
   return S.contract >= r.contract ? 'open' : 'lock';
 }
-function resDuration(lvl) { return 90 * Math.pow(2, lvl) * (1 - 0.05 * R('rspeed')); }
+function resDuration(lvl) { return 90 * Math.pow(2, lvl) * (1 - 0.05 * R('rspeed')) * (1 - 0.1 * P('lab')); }
+function offlineH() { return BASE_OFFLINE_H + R('offline') + 2 * P('auto'); }
 function inProgress(id) { return S.slots.some(s => s && s.id === id); }
 function startResearch(id, ev) {
   const r = RES.find(x => x.id === id);
@@ -284,6 +327,31 @@ function startResearch(id, ev) {
   floatText(ev, '-' + fmt(c));
   toast('Labo : ' + r.name + ' niv. ' + (lvl + 1) + ' lancé');
   save(); render();
+}
+
+/* ---------- notifications ----------
+   Une PWA sans serveur ne peut notifier que tant que le système la laisse tourner en arrière-plan. */
+function notify(title, body, tag) {
+  if (!S.notif || !document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const opts = { body, tag: tag || title, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' };
+  if (navigator.serviceWorker && navigator.serviceWorker.ready)
+    navigator.serviceWorker.ready.then(r => r.showNotification(title, opts)).catch(() => {});
+  else try { new Notification(title, opts); } catch (e) {}
+}
+function checkAlerts(now) {
+  if (S.fullSince && now - S.fullSince > 10 * 60e3 && !S.notified.full) {
+    S.notified.full = 1;
+    notify('La file déborde', 'Des requêtes sont perdues depuis 10 min : ajoute des GPU.', 'full');
+  }
+  if (!S.fullSince) S.notified.full = 0;
+}
+async function toggleNotif() {
+  if (!('Notification' in window)) { toast('Notifications non dispo ici (sur iPhone : installe le jeu sur l’écran d’accueil)'); return; }
+  if (S.notif) { S.notif = false; toast('Notifications coupées'); return; }
+  const p = await Notification.requestPermission();
+  S.notif = p === 'granted';
+  toast(S.notif ? 'Notifications activées' : 'Notifications refusées');
+  save(); showMenu();
 }
 
 /* ---------- UI ---------- */
@@ -308,7 +376,10 @@ function floatText(ev, txt, cls = '') {
 function flushEvents() {
   for (const e of events.slice(-6)) {
     if (e.type === 'contract') { toast(`Contrat livré : ${e.name} · +${e.gems} ◆`, 'gem'); scene.shake = 0.6; }
-    if (e.type === 'research') toast(`Labo : ${RES.find(r => r.id === e.id).name} niv. ${e.lvl}`);
+    if (e.type === 'research') {
+      const msg = `Labo : ${RES.find(r => r.id === e.id).name} niv. ${e.lvl}`;
+      toast(msg); notify('Recherche terminée', msg + ' — un slot est libre.');
+    }
   }
   events = [];
 }
@@ -348,7 +419,7 @@ function renderFarmInfo(d) {
 }
 
 function synergyLine() {
-  return `<div class="ms"><span>+${((SYNERGY - 1) * 100).toFixed(1)} % DÉBIT GLOBAL</span></div>`;
+  return `<div class="ms"><span>+${((synergyBase() - 1) * 100).toFixed(1)} % DÉBIT GLOBAL</span></div>`;
 }
 
 function upgradeCard(u, neck) {
@@ -427,7 +498,48 @@ function renderResearch() {
   }).join(''));
 }
 
+function renderForge() {
+  const gain = chipsFor(S.runEarned || 0);
+  const nxt = nextChipAt(gain);
+  const p = Math.min(1, (S.runEarned || 0) / nxt);
+  let h = `<div class="forgehead">
+    <div class="chips"><span>PUCES</span><b>${fmtInt(S.chips || 0)}</b></div>
+    <div class="fsub">Manche ${(S.prestiges || 0) + 1} · gagné cette manche ${fmt(S.runEarned || 0)} crédits · durée ${fmtTime((Date.now() - (S.runStart || Date.now())) / 1000)}</div>
+    <div class="recycle"><div><b>Recycler maintenant : +${fmtInt(gain)} puces</b>
+      <div class="pbar"><div class="fill" style="width:${(p * 100).toFixed(1)}%"></div></div>
+      <div class="mini">Prochaine puce à ${fmt(nxt)} crédits gagnés</div></div>
+      <button class="buy gem${gain > 0 ? ' can' : ''}" data-act="prestige">RECYCLER</button></div>
+    <p class="note">Recycler remet la ferme, les contrats, le labo et les cristaux à zéro. Tu gardes tes puces et tout ce que tu achètes ici.</p></div>
+    <div class="cards">`;
+  for (const pm of PERM) {
+    const l = P(pm.id), maxed = l >= pm.max, c = permCost(pm, l), can = !maxed && S.chips >= c;
+    h += `<div class="card${can ? ' afford' : ''}"><h3>${pm.name.toUpperCase()}</h3><div class="lv"><span>NIV. ${l}${pm.max < 99 ? ' / ' + pm.max : ''}</span></div>
+      <div class="chg">${pm.val(l)}${maxed ? '' : '<small>→</small><i>' + pm.val(l + 1) + '</i>'}</div><div class="desc">${pm.desc}</div>
+      ${maxed ? '<div class="buy max">MAX</div>' : `<button class="buy chipbtn${can ? ' can' : ''}" data-perm="${pm.id}">◇ ${fmtInt(c)}</button>`}</div>`;
+  }
+  setHTML($('forge'), h + '</div>');
+}
+function doPrestige() {
+  const gain = chipsFor(S.runEarned || 0);
+  if (gain <= 0) { toast('Pas encore assez gagné pour une puce'); return; }
+  if (!confirm(`Recycler la ferme pour ${gain} puces ? Tout repart de zéro sauf la fonderie.`)) return;
+  const old = S;
+  old.chips = (old.chips || 0) + gain; old.chipsTotal = (old.chipsTotal || 0) + gain; old.prestiges = (old.prestiges || 0) + 1;
+  newRun(old); shownCredits = S.credits; save();
+  toast(`+${gain} puces · manche ${S.prestiges + 1}`, 'gem'); scene.shake = 1;
+}
+function buyPerm(id) {
+  const pm = PERM.find(x => x.id === id), l = P(id);
+  if (l >= pm.max) return;
+  const c = permCost(pm, l);
+  if (S.chips < c) return;
+  S.chips -= c; S.perm[id] = l + 1;
+  if (id === 'slot') S.slot2 = true;
+  save();
+}
+
 function renderDots() {
+  $('dotForge').classList.toggle('hidden', !(chipsFor(S.runEarned || 0) >= Math.max(1, (S.chipsTotal || 0) * 0.5) || PERM.some(pm => P(pm.id) < pm.max && S.chips >= permCost(pm, P(pm.id)))));
   $('dotRes').classList.toggle('hidden', !S.slots.some((s, i) => !s && slotState(i) === 'open'));
 }
 
@@ -438,6 +550,7 @@ function render() {
   if (curView === 'server') { const b = renderFarmInfo(d); renderUpgrades(b); }
   else if (curView === 'contracts') renderContracts();
   else if (curView === 'research') renderResearch();
+  else if (curView === 'forge') renderForge();
 }
 
 /* ================= SCÈNE ANIMÉE (canvas) ================= */
@@ -686,24 +799,61 @@ function showOffline(r) {
 }
 function showMenu() {
   modal(`<h3>FERME</h3>
+    <div class="chart"><div class="ctitle"><span>REVENUS / MIN · 24 H</span><span id="chartNow"></span></div><canvas id="chart"></canvas></div>
+    <div class="btns" style="margin-top:6px"><button data-act="notif" class="${S.notif ? 'pri' : ''}">${S.notif ? '🔔 NOTIFICATIONS ACTIVES' : '🔕 ACTIVER LES NOTIFICATIONS'}</button></div>
+    <p class="note">Labo terminé, file qui déborde depuis 10 min. Sur iPhone, il faut le jeu installé sur l’écran d’accueil.</p>
     <div class="kv"><span>Requêtes servies</span><b>${fmt(S.totalServed)}</b></div>
     <div class="kv"><span>Crédits gagnés</span><b>${fmt(S.totalEarned)}</b></div>
     <div class="kv"><span>Requêtes perdues (file pleine)</span><b>${fmt(S.dropped)}</b></div>
     <div class="kv"><span>Améliorations achetées</span><b>${totalLevels()}</b></div>
     <div class="kv"><span>Multiplicateur boule de neige</span><b>×${fmt(derive().mult)}</b></div>
     <div class="kv"><span>Bonus cristaux</span><b>×${fmt(gemMult())}</b></div>
-    <div class="kv"><span>Hors ligne max</span><b>${BASE_OFFLINE_H + R('offline')} h</b></div>
+    <div class="kv"><span>Manches recyclées</span><b>${S.prestiges || 0} (${fmtInt(S.chipsTotal || 0)} puces)</b></div>
+    <div class="kv"><span>Hors ligne max</span><b>${offlineH()} h</b></div>
     <p style="margin-top:10px"><b>Comment ça marche</b></p>
     <ul>
       <li>La <b>fibre</b> amène des requêtes, les <b>GPU</b> les traitent, chaque requête servie paie.</li>
       <li>Au début, <b>tape la ferme</b> pour vider la file à la main.</li>
-      <li><b>Boule de neige</b> : chaque amélioration achetée, quelle qu’elle soit, donne +1,5 % de débit à toute la ferme. Plus tu achètes, plus tu gagnes.</li>
+      <li><b>Boule de neige</b> : chaque amélioration achetée, quelle qu’elle soit, donne +${((synergyBase() - 1) * 100).toFixed(1)} % de débit à toute la ferme. Plus tu achètes, plus tu gagnes.</li>
       <li>Le boost chauffe et consomme : au-dessus de 85° ou alim saturée, les GPU brident.</li>
       <li>Chaque <b>cristal</b> gardé donne +2 % de revenus. Les dépenser fait baisser ce bonus.</li>
-      <li>Appli fermée, la ferme continue (plafond ${BASE_OFFLINE_H + R('offline')} h) et le labo aussi.</li>
+      <li>Appli fermée, la ferme continue (plafond ${offlineH()} h) et le labo aussi.</li>
     </ul>
     <div class="btns"><button data-act="export">EXPORTER</button><button data-act="import">IMPORTER</button></div>
     <div class="btns"><button class="danger" data-act="reset">TOUT EFFACER</button><button class="pri" data-close>FERMER</button></div>`);
+}
+function drawChart() {
+  const cv = $('chart'); if (!cv) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const now = Date.now(), t0 = now - 24 * 3600e3;
+  const pts = (S.hist || []).filter(p => p[0] >= t0 && p[1] > 0);
+  g.fillStyle = '#050812'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,0.06)'; g.lineWidth = 1;
+  for (let h = 0; h <= 24; h += 6) { const x = (h / 24) * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  g.fillStyle = '#6c7a9c'; g.font = '9px ui-monospace,monospace';
+  ['-24h', '-18h', '-12h', '-6h', 'now'].forEach((l, i) => { g.textAlign = i === 4 ? 'right' : 'left'; g.fillText(l, i === 4 ? W - 3 : (i / 4) * W + 3, H - 4); });
+  if (pts.length < 2) { g.textAlign = 'center'; g.fillText('La courbe se remplit toutes les 5 min', W / 2, H / 2); return; }
+  // échelle logarithmique : la boule de neige devient une droite
+  const lo = Math.log10(Math.min(...pts.map(p => p[1]))), hi = Math.log10(Math.max(...pts.map(p => p[1])));
+  const span = Math.max(0.5, hi - lo), top = 12, bot = H - 16;
+  const X = t => ((t - t0) / (24 * 3600e3)) * W, Y = v => bot - ((Math.log10(v) - lo) / span) * (bot - top);
+  for (let d = Math.ceil(lo); d <= hi; d++) {
+    const y = Y(Math.pow(10, d));
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.textAlign = 'left'; g.fillStyle = '#6c7a9c'; g.fillText(fmt(Math.pow(10, d)), 3, y - 2);
+  }
+  const grad = g.createLinearGradient(0, top, 0, bot);
+  grad.addColorStop(0, 'rgba(54,241,205,0.35)'); grad.addColorStop(1, 'rgba(54,241,205,0)');
+  g.beginPath(); g.moveTo(X(pts[0][0]), bot);
+  pts.forEach(p => g.lineTo(X(p[0]), Y(p[1])));
+  g.lineTo(X(pts[pts.length - 1][0]), bot); g.closePath(); g.fillStyle = grad; g.fill();
+  g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])));
+  g.strokeStyle = '#36f1cd'; g.lineWidth = 2; g.stroke();
+  const last = pts[pts.length - 1];
+  g.fillStyle = '#ff4fa3'; g.beginPath(); g.arc(X(last[0]), Y(last[1]), 3.5, 0, 7); g.fill();
+  $('chartNow').textContent = fmt(last[1]) + '/min';
 }
 function showExport() {
   modal(`<h3>SAUVEGARDE</h3><p>Copie ce texte pour transférer ta partie.</p>
@@ -735,6 +885,9 @@ document.addEventListener('click', ev => {
     if (S.gems >= r.gems) { S.gems -= r.gems; S.slot2 = true; save(); toast('Slot 2 débloqué'); }
   }
   else if ('close' in ds) closeModal();
+  else if (ds.perm) buyPerm(ds.perm);
+  else if (ds.act === 'prestige') doPrestige();
+  else if (ds.act === 'notif') toggleNotif();
   else if (ds.act === 'export') showExport();
   else if (ds.act === 'import') showImport();
   else if (ds.act === 'doimport') {
@@ -743,9 +896,9 @@ document.addEventListener('click', ev => {
       S = Object.assign(newState(), o); S.lastTick = Date.now(); save(); closeModal(); toast('Partie importée');
     } catch (e) { toast('Sauvegarde invalide'); }
   } else if (ds.act === 'reset') {
-    if (confirm('Effacer toute la partie ?')) { S = newState(); shownCredits = 0; save(); closeModal(); }
+    if (confirm('Effacer toute la partie, fonderie comprise ?')) { S = newState(); shownCredits = 0; save(); closeModal(); }
   }
-  if (t.id === 'btnMenu') showMenu();
+  if (t.id === 'btnMenu') { showMenu(); requestAnimationFrame(drawChart); }
   render();
 });
 $('scene').addEventListener('pointerdown', tapScene);
@@ -766,6 +919,7 @@ function tick() {
     if (r && r.credits > 0) showOffline(r);
   }
   flushEvents();
+  checkAlerts(now);
   if (now - lastSeenMark > 4000 && curView === 'server') { lastSeenMark = now; setTimeout(markSeen, 3500); }
   if (now - lastSave > 5000) { lastSave = now; save(); }
   render();
