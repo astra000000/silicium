@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#070b16">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Silicium">
+<title>Silicium — ferme de calcul</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">
+    <div class="logo">SILICIUM</div>
+    <div class="sub" id="hdrContract">CONTRAT 1</div>
+  </div>
+  <div class="rate">
+    <div class="lbl">REVENUS / MIN</div>
+    <div class="val" id="hdrRate">0</div>
+    <div class="x2tag hidden" id="hdrX2">×2 <span id="hdrX2t"></span></div>
+  </div>
+  <div class="wallet">
+    <div class="money"><i class="ico-chip"></i><span id="hdrCredits">0</span></div>
+    <div class="gems"><i class="ico-gem"></i><span id="hdrGems">0</span></div>
+  </div>
+  <button class="iconbtn" id="btnMenu" aria-label="Menu">≡</button>
+</header>
+
+<main>
+  <!-- SERVEUR -->
+  <section class="view active" id="view-server">
+    <div class="farm">
+      <div class="col cool">
+        <div class="coltitle">AIR</div>
+        <div id="fans"></div>
+        <div class="gauge"><div class="fill" id="tempFill"></div></div>
+        <div class="colval" id="tempVal">28°</div>
+      </div>
+      <div class="racks" id="racks"></div>
+      <div class="col power">
+        <div class="coltitle">ALIM</div>
+        <div class="gauge tall"><div class="fill" id="psuFill"></div></div>
+        <div class="colval" id="psuVal">0 W</div>
+      </div>
+    </div>
+    <div class="stats">
+      <div><span>DÉBIT</span><b id="stCap">0</b><em>req/s</em></div>
+      <div><span>CHARGE</span><b id="stBusy">0%</b></div>
+      <div><span>HORLOGE</span><b id="stClock">1.00</b><em>GHz</em></div>
+      <div><span>FIBRE</span><b id="stFiber">0</b><em>req/s</em></div>
+    </div>
+    <div class="queue">
+      <span>FILE</span>
+      <div class="qbar"><div class="fill" id="qFill"></div><div class="flow" id="qFlow"></div></div>
+      <b id="qVal">0/0</b>
+    </div>
+    <div class="contractbar" id="ctBar">
+      <div class="ctline"><b id="ctName">—</b><span id="ctProg">0 / 0 req</span></div>
+      <div class="pbar"><div class="fill" id="ctFill"></div></div>
+    </div>
+    <div class="hint" id="hint"><span class="tag" id="hintTag">GPU</span><span id="hintTxt"></span></div>
+    <div class="subtabs" id="upTabs">
+      <button data-up="calc" class="on">CALCUL</button>
+      <button data-up="cool">REFROID.</button>
+      <button data-up="power">ALIM</button>
+      <button data-up="net">RÉSEAU</button>
+    </div>
+    <div class="cards" id="upCards"></div>
+  </section>
+
+  <!-- CONTRATS -->
+  <section class="view" id="view-contracts">
+    <h2>CONTRATS</h2>
+    <p class="note">Chaque client commande un volume de requêtes. Livré : il paie mieux pour le suivant et te donne des cristaux.</p>
+    <div id="ctList" class="timeline"></div>
+  </section>
+
+  <!-- RECHERCHE -->
+  <section class="view" id="view-research">
+    <h2>LABO</h2>
+    <div id="slots"></div>
+    <div class="subtabs" id="resTabs"></div>
+    <div class="cards" id="resCards"></div>
+    <p class="note center">La recherche tourne même appli fermée.</p>
+  </section>
+
+  <!-- BOUTIQUE -->
+  <section class="view" id="view-shop">
+    <h2>COMPTOIR</h2>
+    <div id="shop"></div>
+    <p class="note center">Pas d'argent réel : tout se gagne en jouant.</p>
+  </section>
+</main>
+
+<nav id="nav">
+  <button data-view="server" class="on"><span class="ni">▦</span>SERVEUR</button>
+  <button data-view="contracts"><span class="ni">◈</span>CONTRATS<i class="dot hidden" id="dotCt"></i></button>
+  <button data-view="research"><span class="ni">⚗</span>LABO<i class="dot hidden" id="dotRes"></i></button>
+  <button data-view="shop"><span class="ni">◆</span>COMPTOIR<i class="dot hidden" id="dotShop"></i></button>
+</nav>
+
+<div id="modal" class="modal hidden"><div class="box" id="modalBox"></div></div>
+<div id="toasts"></div>
+
+<script src="game.js"></script>
+</body>
+</html>
