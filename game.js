@@ -70,7 +70,7 @@ const SLOT_RULES = [{}, { gems: 15 }, { contract: 5 }, { contract: 10 }, { contr
 /* ---------- effet boule de neige ----------
    Chaque niveau acheté, quelle que soit l'amélioration, multiplie tout le débit :
    plus la ferme est grosse, plus chaque achat rapporte. */
-const SYNERGY = 1.035;
+const SYNERGY = 1.015;
 const totalLevels = () => (S.gpus - 1) + S.boost + (S.nodes - 1) + (S.fans - 1) + S.fanSpeed + S.coolant + S.psu + S.fiber + S.vram;
 const synergy = () => Math.pow(SYNERGY, totalLevels());
 const gemMult = () => 1 + GEM_BONUS * S.gems;
@@ -697,7 +697,7 @@ function showMenu() {
     <ul>
       <li>La <b>fibre</b> amène des requêtes, les <b>GPU</b> les traitent, chaque requête servie paie.</li>
       <li>Au début, <b>tape la ferme</b> pour vider la file à la main.</li>
-      <li><b>Boule de neige</b> : chaque amélioration achetée, quelle qu’elle soit, donne +3,5 % de débit à toute la ferme. Plus tu achètes, plus tu gagnes.</li>
+      <li><b>Boule de neige</b> : chaque amélioration achetée, quelle qu’elle soit, donne +1,5 % de débit à toute la ferme. Plus tu achètes, plus tu gagnes.</li>
       <li>Le boost chauffe et consomme : au-dessus de 85° ou alim saturée, les GPU brident.</li>
       <li>Chaque <b>cristal</b> gardé donne +2 % de revenus. Les dépenser fait baisser ce bonus.</li>
       <li>Appli fermée, la ferme continue (plafond ${BASE_OFFLINE_H + R('offline')} h) et le labo aussi.</li>
