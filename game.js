@@ -73,7 +73,7 @@ const SLOT_RULES = [{}, { gems: 15 }, { contract: 5 }, { contract: 10 }, { contr
    plus la ferme est grosse, plus chaque achat rapporte. */
 const SYNERGY = 1.015;
 const synergyBase = () => SYNERGY + 0.001 * P('snow');
-const totalLevels = () => (S.gpus - 1) + S.boost + (S.nodes - 1) + (S.fans - 1) + S.fanSpeed + S.coolant + S.psu + S.fiber + S.vram;
+const totalLevels = () => S.gpus + S.boost + (S.nodes - 1) + (S.fans - 1) + S.fanSpeed + S.coolant + S.psu + S.fiber + S.vram;
 const synergy = () => Math.pow(synergyBase(), totalLevels());
 
 /* ---------- FONDERIE (prestige) ----------
@@ -83,7 +83,7 @@ const P = id => (S.perm && S.perm[id]) || 0;
 const PERM = [
   { id: 'yield', name: 'Rendement', desc: '+25 % de crédits par niveau', base: 1, g: 1.5, max: 50, val: l => '×' + (1 + 0.25 * l).toFixed(2) },
   { id: 'capital', name: 'Capital de départ', desc: 'Crédits au début de chaque manche', base: 1, g: 1.8, max: 20, val: l => l ? fmt(startCredits(l)) : '0' },
-  { id: 'kit', name: 'Kit de départ', desc: '+1 GPU au début de chaque manche', base: 2, g: 2, max: 7, val: l => (1 + l) + ' GPU' },
+  { id: 'kit', name: 'Kit de départ', desc: '+1 GPU au début de chaque manche', base: 2, g: 2, max: 7, val: l => l + ' GPU' },
   { id: 'snow', name: 'Boule de neige+', desc: '+0,1 % par amélioration achetée', base: 3, g: 2.2, max: 10, val: l => '+' + (1.5 + 0.1 * l).toFixed(1) + ' %' },
   { id: 'juicy', name: 'Contrats juteux', desc: '+10 % de paie des clients', base: 2, g: 1.6, max: 30, val: l => '+' + (10 * l) + ' %' },
   { id: 'auto', name: 'Veille longue', desc: '+2 h de ferme hors ligne', base: 2, g: 1.9, max: 10, val: l => (BASE_OFFLINE_H + 2 * l) + ' h' },
@@ -91,6 +91,7 @@ const PERM = [
   { id: 'tap', name: 'Doigts d’or', desc: 'Tap ×2 par niveau', base: 1, g: 1.7, max: 10, val: l => '×' + Math.pow(2, l) },
   { id: 'slot', name: 'Slot labo offert', desc: 'Slot 2 du labo ouvert d’office', base: 4, g: 1, max: 1, val: l => l ? 'OUI' : 'NON' },
 ];
+const START_CREDITS = 10;
 const startCredits = l => l ? 50 * Math.pow(4, l - 1) : 0;
 const permCost = (pm, l) => Math.ceil(pm.base * Math.pow(pm.g, l));
 const chipsFor = earned => Math.floor(Math.sqrt(Math.max(0, earned) / 1e5));
@@ -101,8 +102,8 @@ const gemMult = () => 1 + GEM_BONUS * S.gems;
 function newState() {
   const now = Date.now();
   return {
-    credits: 0, gems: 0,
-    gpus: 1, boost: 0, nodes: 1,
+    credits: START_CREDITS, gems: 0,
+    gpus: 0, boost: 0, nodes: 1,
     fans: 1, fanSpeed: 0, coolant: 0, psu: 0, fiber: 0, vram: 0,
     contract: 0, served: 0, totalServed: 0, totalEarned: 0, dropped: 0, taps: 0,
     temp: 26, queue: 0, t: 0,
@@ -119,8 +120,8 @@ function newRun(old) {
   for (const k of ['chips', 'chipsTotal', 'prestiges', 'perm', 'hist', 'histLast', 'totalServed', 'totalEarned', 'dropped', 'taps', 'created', 'notif', 'seen'])
     n[k] = old[k];
   S = n;
-  S.gpus = 1 + P('kit');
-  S.credits = startCredits(P('capital'));
+  S.gpus = P('kit');
+  S.credits = START_CREDITS + startCredits(P('capital'));
   S.slot2 = P('slot') > 0;
   return n;
 }
@@ -200,6 +201,7 @@ function step(dt, now) {
 function tapPower(d) { return Math.max(1, d.cap * 0.4) * (1 + 0.5 * R('tap')) * Math.pow(2, P('tap')); }
 function manualServe() {
   const d = derive();
+  if (S.gpus < 1) return 0;
   const n = Math.min(S.queue, tapPower(d));
   if (n <= 0) return 0;
   S.queue -= n; S.taps++;
@@ -253,7 +255,7 @@ const icon = id => `<svg class="ic" viewBox="0 0 24 24">${ICONS[id] || ''}</svg>
 
 const UPG = [
   { id: 'gpu', tab: 'calc', name: 'GPU', unit: 'CARTES', desc: 'Une carte de plus dans le rack.',
-    lvl: () => S.gpus, max: () => S.nodes * 8, cost: () => 15 * Math.pow(1.45, S.gpus - 1),
+    lvl: () => S.gpus, max: () => S.nodes * 8, cost: () => S.gpus ? 15 * Math.pow(1.45, S.gpus - 1) : START_CREDITS,
     cur: () => S.gpus, next: () => S.gpus + 1, f: v => v, buy: () => S.gpus++,
     lockMsg: () => 'RACK PLEIN' },
   { id: 'boost', tab: 'calc', name: 'Boost', unit: 'GHz', desc: '+15 % d’horloge. Chauffe fort.',
@@ -296,6 +298,7 @@ function buyUpgrade(id, ev) {
 
 /* ---------- goulot ---------- */
 function bottleneck(d) {
+  if (S.gpus < 1) return { tag: 'GPU', tab: 'calc', txt: 'Ferme vide : achète ton premier GPU.' };
   if (d.powerF < 0.999) return { tag: 'ALIM', tab: 'power', txt: 'Alim saturée : les GPU sont bridés.' };
   if (d.thermalF < 0.999) return { tag: 'SURCHAUFFE', tab: 'cool', txt: 'Au-dessus de 85° : les GPU ralentissent.' };
   if (S.temp > 75) return { tag: 'CHAUD', tab: 'cool', txt: 'Refroidis avant de pousser le boost.' };
@@ -414,7 +417,7 @@ function renderFarmInfo(d) {
   $('hintTag').textContent = b.tag;
   $('hintTag').className = 'tag' + (b.ok ? ' ok' : '');
   $('hintTxt').textContent = b.txt;
-  $('tapHint').classList.toggle('hidden', S.taps > 30 || S.queue < 1);
+  $('tapHint').classList.toggle('hidden', S.taps > 30 || S.queue < 1 || S.gpus < 1);
   return b;
 }
 
@@ -425,13 +428,14 @@ function synergyLine() {
 function upgradeCard(u, neck) {
   const lvl = u.lvl(), max = u.max(), maxed = lvl >= max, c = u.cost();
   const can = !maxed && S.credits >= c;
+  const shown = ['gpu', 'node', 'fan'].includes(u.id) ? lvl : lvl + 1;
   const fresh = !maxed && can && !S.seen[u.id];
   let btn;
   if (maxed) btn = `<div class="buy max">${u.lockMsg ? u.lockMsg() : 'MAX'}</div>`;
   else btn = `<button class="buy${can ? ' can' : ''}" data-buy="${u.id}">${chip}${fmt(c)}</button>`;
   const chg = maxed ? `<i>${u.f(u.cur())}</i>` : `${u.f(u.cur())}<small>→</small><i>${u.f(u.next())}</i>`;
   return `<div class="card rowc${neck ? ' neck' : ''}${can ? ' afford' : ''}">${fresh ? '<span class="flag new">NOUVEAU</span>' : neck ? '<span class="flag">GOULOT</span>' : ''}
-    ${icon(u.id)}<div class="ci"><div class="ct1"><h3>${u.name.toUpperCase()}</h3><span class="lv">NIV. ${lvl}${max < 30 ? '/' + max : ''}</span></div>
+    ${icon(u.id)}<div class="ci"><div class="ct1"><h3>${u.name.toUpperCase()}</h3><span class="lv">NIV. ${shown}${max < 30 ? '/' + max : ''}</span></div>
     <div class="chg">${chg}<span class="unit">${u.unit}</span></div><div class="desc">${u.desc}</div></div>${btn}</div>`;
 }
 
