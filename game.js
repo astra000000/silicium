@@ -430,9 +430,9 @@ function upgradeCard(u, neck) {
   if (maxed) btn = `<div class="buy max">${u.lockMsg ? u.lockMsg() : 'MAX'}</div>`;
   else btn = `<button class="buy${can ? ' can' : ''}" data-buy="${u.id}">${chip}${fmt(c)}</button>`;
   const chg = maxed ? `<i>${u.f(u.cur())}</i>` : `${u.f(u.cur())}<small>→</small><i>${u.f(u.next())}</i>`;
-  return `<div class="card${neck ? ' neck' : ''}${can ? ' afford' : ''}">${fresh ? '<span class="flag new">NOUVEAU</span>' : neck ? '<span class="flag">GOULOT</span>' : ''}
-    <div class="ch">${icon(u.id)}<h3>${u.name.toUpperCase()}</h3></div><div class="lv"><span>NIV. ${lvl}</span><span>${max < 30 ? '/ ' + max : ''}</span></div>
-    <div class="chg">${chg}</div><div class="unit">${u.unit}</div><div class="desc">${u.desc}</div>${synergyLine()}${btn}</div>`;
+  return `<div class="card rowc${neck ? ' neck' : ''}${can ? ' afford' : ''}">${fresh ? '<span class="flag new">NOUVEAU</span>' : neck ? '<span class="flag">GOULOT</span>' : ''}
+    ${icon(u.id)}<div class="ci"><div class="ct1"><h3>${u.name.toUpperCase()}</h3><span class="lv">NIV. ${lvl}${max < 30 ? '/' + max : ''}</span></div>
+    <div class="chg">${chg}<span class="unit">${u.unit}</span></div><div class="desc">${u.desc}</div></div>${btn}</div>`;
 }
 
 function renderUpgrades(b) {
@@ -443,19 +443,19 @@ function renderUpgrades(b) {
   });
   const list = UPG.filter(u => u.tab === upTab);
   const neckId = { calc: 'gpu', cool: S.fans < 3 ? 'fan' : 'fanSpeed', power: 'psu', net: 'fiber' }[b.tab];
-  setHTML($('upCards'), list.map(u => upgradeCard(u, b.tab === upTab && u.id === neckId)).join(''));
+  setHTML($('upCards'), list.map(u => upgradeCard(u, b.tab === upTab && u.id === neckId)).join('') +
+    `<div class="synline">Chaque niveau acheté : +${((synergyBase() - 1) * 100).toFixed(1)} % de débit global</div>`);
 }
 
 function renderContracts() {
   const d = derive();
   const rate = Math.max(1e-9, Math.min(d.cap, d.arrival));
-  const from = Math.max(0, S.contract - 2), to = S.contract + 6;
+  const from = Math.max(0, S.contract - 1), to = from + 6;
   let h = '';
   for (let i = from; i <= to; i++) {
     const c = contractInfo(i);
     const st = i < S.contract ? 'done' : i === S.contract ? 'cur' : i <= S.contract + 1 ? '' : 'lock';
-    h += `<div class="ct ${st}"><div class="row"><span class="nm">${i + 1}. ${c.name.toUpperCase()}</span><span class="rw">+${c.gems} ◆</span></div>
-      <div class="city">${c.city.toUpperCase()}</div>
+    h += `<div class="ct ${st}"><div class="row"><span class="nm">${i + 1}. ${c.name.toUpperCase()} <span class="city">${c.city.toUpperCase()}</span></span><span class="rw">+${c.gems} ◆</span></div>
       <div class="meta">${fmt(c.req)} requêtes · ${fmt(c.pay)} crédit/req${i < S.contract ? ' · LIVRÉ' : ''}</div>
       ${i === S.contract ? `<div class="pbar"><div class="fill" style="width:${Math.min(100, S.served / c.req * 100)}%"></div></div>
       <div class="meta">${fmt(S.served)} / ${fmt(c.req)} · reste ~${fmtTime((c.req - S.served) / rate)} au rythme actuel</div>` : ''}</div>`;
@@ -493,8 +493,8 @@ function renderResearch() {
     const can = !maxed && !run && freeSlot && S.credits >= c;
     const btn = maxed ? '<div class="buy max">MAX</div>' : run ? '<div class="buy">EN COURS…</div>'
       : `<button class="buy${can ? ' can' : ''}" data-res="${r.id}">${chip}${fmt(c)}</button>`;
-    return `<div class="card${can ? ' afford' : ''}"><h3>${r.name.toUpperCase()}</h3><div class="lv"><span>NIV. ${lvl} / ${RES_MAX}</span><span>⏱ ${fmtTime(resDuration(lvl))}</span></div>
-      <div class="unit">${r.stat}</div><div class="chg">${val(lvl)}${maxed ? '' : '<small>→</small><i>' + val(lvl + 1) + '</i>'}</div>${btn}</div>`;
+    return `<div class="card rowc${can ? ' afford' : ''}"><div class="ci"><div class="ct1"><h3>${r.name.toUpperCase()}</h3><span class="lv">NIV. ${lvl}/${RES_MAX} · ⏱ ${fmtTime(resDuration(lvl))}</span></div>
+      <div class="chg">${val(lvl)}${maxed ? '' : '<small>→</small><i>' + val(lvl + 1) + '</i>'}<span class="unit">${r.stat}</span></div></div>${btn}</div>`;
   }).join(''));
 }
 
@@ -504,17 +504,17 @@ function renderForge() {
   const p = Math.min(1, (S.runEarned || 0) / nxt);
   let h = `<div class="forgehead">
     <div class="chips"><span>PUCES</span><b>${fmtInt(S.chips || 0)}</b></div>
-    <div class="fsub">Manche ${(S.prestiges || 0) + 1} · gagné cette manche ${fmt(S.runEarned || 0)} crédits · durée ${fmtTime((Date.now() - (S.runStart || Date.now())) / 1000)}</div>
+    <div class="fsub">Manche ${(S.prestiges || 0) + 1} · gagné ${fmt(S.runEarned || 0)} · ${fmtTime((Date.now() - (S.runStart || Date.now())) / 1000)}</div>
     <div class="recycle"><div><b>Recycler maintenant : +${fmtInt(gain)} puces</b>
       <div class="pbar"><div class="fill" style="width:${(p * 100).toFixed(1)}%"></div></div>
       <div class="mini">Prochaine puce à ${fmt(nxt)} crédits gagnés</div></div>
       <button class="buy gem${gain > 0 ? ' can' : ''}" data-act="prestige">RECYCLER</button></div>
-    <p class="note">Recycler remet la ferme, les contrats, le labo et les cristaux à zéro. Tu gardes tes puces et tout ce que tu achètes ici.</p></div>
-    <div class="cards">`;
+    <p class="note">Remet ferme, contrats, labo et cristaux à zéro. Tu gardes les puces et ces améliorations.</p></div>
+    <div class="cards rows">`;
   for (const pm of PERM) {
     const l = P(pm.id), maxed = l >= pm.max, c = permCost(pm, l), can = !maxed && S.chips >= c;
-    h += `<div class="card${can ? ' afford' : ''}"><h3>${pm.name.toUpperCase()}</h3><div class="lv"><span>NIV. ${l}${pm.max < 99 ? ' / ' + pm.max : ''}</span></div>
-      <div class="chg">${pm.val(l)}${maxed ? '' : '<small>→</small><i>' + pm.val(l + 1) + '</i>'}</div><div class="desc">${pm.desc}</div>
+    h += `<div class="card rowc${can ? ' afford' : ''}"><div class="ci"><div class="ct1"><h3>${pm.name.toUpperCase()}</h3><span class="lv">${l}${pm.max < 99 ? '/' + pm.max : ''}</span></div>
+      <div class="chg">${pm.val(l)}${maxed ? '' : '<small>→</small><i>' + pm.val(l + 1) + '</i>'}<span class="unit">${pm.desc}</span></div></div>
       ${maxed ? '<div class="buy max">MAX</div>' : `<button class="buy chipbtn${can ? ' can' : ''}" data-perm="${pm.id}">◇ ${fmtInt(c)}</button>`}</div>`;
   }
   setHTML($('forge'), h + '</div>');
@@ -663,11 +663,12 @@ function drawScene(dt) {
   g.fillStyle = '#080d1a'; rr(g, L.P, L.P, L.colL, L.fiberY - 14 - L.P, 8); g.fill(); g.strokeStyle = C.line; g.lineWidth = 1; g.stroke();
   const spin = (2 + 1.2 * S.fanSpeed) * (0.5 + Math.min(1, S.temp / 80));
   scene.fanA += dt * spin;
+  const colH = L.fiberY - 14 - L.P, fs = Math.max(26, Math.min(46, (colH - 50) / 3.3)), fk = Math.min(1, fs / 46);
   for (let f = 0; f < 3; f++) {
-    const fy = L.P + 30 + f * 46, on = f < S.fans;
+    const fy = L.P + 8 + fs * 0.5 + f * fs, on = f < S.fans;
     g.strokeStyle = on ? C.cy2 : C.line; g.lineWidth = 2; g.setLineDash(on ? [] : [3, 3]);
-    g.beginPath(); g.arc(cx, fy, 19, 0, 7); g.stroke(); g.setLineDash([]);
-    g.save(); g.translate(cx, fy); g.rotate(on ? scene.fanA + f : 0.4);
+    g.beginPath(); g.arc(cx, fy, 19 * fk, 0, 7); g.stroke(); g.setLineDash([]);
+    g.save(); g.translate(cx, fy); g.scale(fk, fk); g.rotate(on ? scene.fanA + f : 0.4);
     for (let b = 0; b < 4; b++) {
       g.rotate(Math.PI / 2);
       g.fillStyle = on ? C.cy : '#1b2540';
@@ -675,10 +676,10 @@ function drawScene(dt) {
     }
     g.fillStyle = on ? '#e9fffa' : '#1b2540'; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill();
     g.restore();
-    if (on && spin > 6) { g.strokeStyle = 'rgba(54,241,205,0.15)'; g.lineWidth = 6; g.beginPath(); g.arc(cx, fy, 13, scene.fanA * 3, scene.fanA * 3 + 2); g.stroke(); }
+    if (on && spin > 6) { g.strokeStyle = 'rgba(54,241,205,0.15)'; g.lineWidth = 6; g.beginPath(); g.arc(cx, fy, 13 * fk, scene.fanA * 3, scene.fanA * 3 + 2); g.stroke(); }
   }
-  const ty = L.P + 165, th = L.fiberY - 14 - ty - 22;
-  if (th > 20) {
+  const ty = L.P + 8 + fs * 3 + 4, th = L.fiberY - 14 - ty - 22;
+  if (th > 12) {
     g.fillStyle = '#050812'; rr(g, cx - 5, ty, 10, th, 5); g.fill();
     const tp = Math.min(1, Math.max(0.05, (S.temp - 20) / 80));
     const tg = g.createLinearGradient(0, ty + th, 0, ty);
