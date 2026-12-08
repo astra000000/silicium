@@ -23,11 +23,11 @@
   <div class="rate">
     <div class="lbl">REVENUS / MIN</div>
     <div class="val" id="hdrRate">0</div>
-    <div class="x2tag hidden" id="hdrX2">×2 <span id="hdrX2t"></span></div>
+    
   </div>
   <div class="wallet">
     <div class="money"><i class="ico-chip"></i><span id="hdrCredits">0</span></div>
-    <div class="gems"><i class="ico-gem"></i><span id="hdrGems">0</span></div>
+    <div class="gems"><i class="ico-gem"></i><span id="hdrGems">0</span><em id="hdrMult">×1</em></div>
   </div>
   <button class="iconbtn" id="btnMenu" aria-label="Menu">≡</button>
 </header>
@@ -35,20 +35,7 @@
 <main>
   <!-- SERVEUR -->
   <section class="view active" id="view-server">
-    <div class="farm">
-      <div class="col cool">
-        <div class="coltitle">AIR</div>
-        <div id="fans"></div>
-        <div class="gauge"><div class="fill" id="tempFill"></div></div>
-        <div class="colval" id="tempVal">28°</div>
-      </div>
-      <div class="racks" id="racks"></div>
-      <div class="col power">
-        <div class="coltitle">ALIM</div>
-        <div class="gauge tall"><div class="fill" id="psuFill"></div></div>
-        <div class="colval" id="psuVal">0 W</div>
-      </div>
-    </div>
+    <div class="farm"><canvas id="scene"></canvas><div class="taphint" id="tapHint">TAPE LA FERME POUR TRAITER LA FILE</div></div>
     <div class="stats">
       <div><span>DÉBIT</span><b id="stCap">0</b><em>req/s</em></div>
       <div><span>CHARGE</span><b id="stBusy">0%</b></div>
@@ -89,20 +76,12 @@
     <div class="cards" id="resCards"></div>
     <p class="note center">La recherche tourne même appli fermée.</p>
   </section>
-
-  <!-- BOUTIQUE -->
-  <section class="view" id="view-shop">
-    <h2>COMPTOIR</h2>
-    <div id="shop"></div>
-    <p class="note center">Pas d'argent réel : tout se gagne en jouant.</p>
-  </section>
 </main>
 
 <nav id="nav">
   <button data-view="server" class="on"><span class="ni">▦</span>SERVEUR</button>
   <button data-view="contracts"><span class="ni">◈</span>CONTRATS<i class="dot hidden" id="dotCt"></i></button>
   <button data-view="research"><span class="ni">⚗</span>LABO<i class="dot hidden" id="dotRes"></i></button>
-  <button data-view="shop"><span class="ni">◆</span>COMPTOIR<i class="dot hidden" id="dotShop"></i></button>
 </nav>
 
 <div id="modal" class="modal hidden"><div class="box" id="modalBox"></div></div>
